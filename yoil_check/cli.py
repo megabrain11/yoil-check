@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import fnmatch
 import json
 import os
 import sys
@@ -15,6 +16,7 @@ from .core import MAX_YEAR, MIN_YEAR, SEVERITY_RANK, Finding, scan_text, today_k
 
 EXIT_OK, EXIT_FINDINGS, EXIT_USAGE = 0, 1, 2
 DEFAULT_EXTS = ".md,.txt"
+MARKDOWN_EXTS = (".md", ".markdown")
 _SKIP_DIRS = {"node_modules", "__pycache__"}
 
 
@@ -55,23 +57,50 @@ def _parse_exts(value: str) -> List[str]:
     return exts
 
 
-def collect_inputs(paths: Sequence[str], exts: Sequence[str]) -> Tuple[List[str], List[str]]:
-    """Expand directories. Returns (inputs, errors); ``-`` means stdin."""
-    inputs: List[str] = []
+def _is_excluded(relative: str, patterns: Sequence[str]) -> bool:
+    """Match a glob against the relative path or its last part."""
+    relative = os.path.normpath(relative).replace(os.sep, "/")
+    name = relative.rsplit("/", 1)[-1]
+    return any(fnmatch.fnmatch(relative, p) or fnmatch.fnmatch(name, p) for p in patterns)
+
+
+def collect_inputs(
+    paths: Sequence[str], exts: Sequence[str], excludes: Sequence[str] = ()
+) -> Tuple[List[str], List[str]]:
+    """Expand directories, drop excluded and duplicate paths.
+
+    Returns (inputs, errors); ``-`` means stdin.
+    """
+    found: List[str] = []
     errors: List[str] = []
     for path in paths:
         if path == "-":
-            inputs.append(path)
+            found.append(path)
         elif os.path.isdir(path):
             for root, dirs, files in os.walk(path):
-                dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in _SKIP_DIRS)
+                dirs[:] = sorted(
+                    d for d in dirs
+                    if not d.startswith(".") and d not in _SKIP_DIRS
+                    and not _is_excluded(os.path.relpath(os.path.join(root, d), path), excludes)
+                )
                 for name in sorted(files):
-                    if os.path.splitext(name)[1].lower() in exts:
-                        inputs.append(os.path.join(root, name))
+                    full = os.path.join(root, name)
+                    if os.path.splitext(name)[1].lower() in exts and not _is_excluded(
+                        os.path.relpath(full, path), excludes
+                    ):
+                        found.append(full)
         elif os.path.isfile(path):
-            inputs.append(path)
+            if not _is_excluded(path, excludes):
+                found.append(path)
         else:
             errors.append(f"{path}: 파일이나 폴더가 없습니다")
+    inputs: List[str] = []
+    seen = set()
+    for path in found:
+        key = path if path == "-" else os.path.normcase(os.path.realpath(path))
+        if key not in seen:
+            seen.add(key)
+            inputs.append(path)
     return inputs, errors
 
 
@@ -131,6 +160,11 @@ def build_parser() -> argparse.ArgumentParser:
                         help="종료 코드 1을 낼 기준(기본 error)")
     parser.add_argument("--ext", default=DEFAULT_EXTS,
                         help=f"폴더에서 찾을 확장자, 쉼표로 구분(기본 {DEFAULT_EXTS})")
+    parser.add_argument("--exclude", action="append", default=[], metavar="GLOB",
+                        help="건너뛸 파일·폴더 패턴(예: examples, '*.txt', 'docs/old/*'). 여러 번 쓸 수 있습니다")
+    parser.add_argument("--markdown", action="store_true",
+                        help="모든 입력(표준 입력 포함)을 마크다운으로 보고 코드 블록을 건너뜁니다. "
+                             ".md·.markdown 파일은 이 옵션 없이도 마크다운으로 봅니다")
     parser.add_argument("--include-code", action="store_true",
                         help="마크다운 코드 블록(``` 또는 ~~~) 안도 검사합니다")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -151,22 +185,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     today = args.today or today_kst()
 
     table: Optional[Dict[_dt.date, str]] = None
-    covered_years = set()
     if args.holidays or args.holiday_file:
         tables = [_holidays.bundled_holidays()]
-        covered_years |= _holidays.bundled_years()
         for path in args.holiday_file:
             try:
-                extra = _holidays.load_holiday_file(path)
+                tables.append(_holidays.load_holiday_file(path))
             except _holidays.HolidayFileError as exc:
                 _write(sys.stderr, f"yoil-check: {exc}\n")
                 return EXIT_USAGE
-            tables.append(extra)
-            covered_years |= {date.year for date in extra}
         table = _holidays.merge_holidays(*tables)
 
     exts = _parse_exts(args.ext)
-    inputs, errors = collect_inputs(args.paths, exts)
+    inputs, errors = collect_inputs(args.paths, exts, args.exclude)
     notes: List[str] = []
     findings: List[Finding] = []
     years_seen = set()
@@ -179,22 +209,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             continue
         if note:
             notes.append(note)
+        markdown = args.markdown or os.path.splitext(path)[1].lower() in MARKDOWN_EXTS
         found, years = scan_text(
             text, path=name, year=args.year, today=today, holidays=table,
-            past=args.past, include_code=args.include_code,
+            past=args.past, include_code=args.include_code, markdown=markdown,
         )
         findings.extend(found)
         years_seen |= years
         checked += 1
 
     if table is not None:
-        missing = sorted(years_seen - covered_years)
+        missing = sorted(years_seen - _holidays.bundled_years())
         if missing:
             known = ", ".join(str(y) for y in sorted(_holidays.bundled_years()))
+            what = "--holiday-file의 휴일만 검사했습니다" if args.holiday_file else "공휴일을 검사하지 않았습니다"
             notes.append(
-                "공휴일 자료가 없는 연도는 공휴일을 검사하지 않았습니다: "
-                + ", ".join(f"{y}년" for y in missing)
-                + f" (내장 자료: {known}년)"
+                "내장 공휴일 자료가 없는 연도: " + ", ".join(f"{y}년" for y in missing)
+                + f" — 이 연도는 {what} (내장 자료: {known}년)"
             )
 
     n_errors = sum(1 for f in findings if f.severity == "error")
@@ -202,6 +233,25 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     for message in errors:
         _write(sys.stderr, f"yoil-check: {message}\n")
+    try:
+        _report(args, today, findings, notes, errors, checked, n_errors, n_warnings)
+    except BrokenPipeError:
+        # The reader went away (e.g. "| head -1"): stop writing, no traceback.
+        try:
+            devnull = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(devnull, sys.stdout.fileno())
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    if errors:
+        return EXIT_USAGE
+    threshold = {"error": 2, "warning": 1, "never": 99}[args.fail_on]
+    if any(SEVERITY_RANK[f.severity] >= threshold for f in findings):
+        return EXIT_FINDINGS
+    return EXIT_OK
+
+
+def _report(args, today, findings, notes, errors, checked, n_errors, n_warnings) -> None:
     if not args.quiet:
         if args.format == "json":
             payload = {
@@ -224,13 +274,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             else:
                 summary = "문제 없음"
             _write(sys.stderr, f"yoil-check: 파일 {checked}개 검사, {summary}\n")
-
-    if errors:
-        return EXIT_USAGE
-    threshold = {"error": 2, "warning": 1, "never": 99}[args.fail_on]
-    if any(SEVERITY_RANK[f.severity] >= threshold for f in findings):
-        return EXIT_FINDINGS
-    return EXIT_OK
 
 
 if __name__ == "__main__":  # pragma: no cover

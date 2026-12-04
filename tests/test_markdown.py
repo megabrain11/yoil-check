@@ -27,6 +27,10 @@ class CodeBlockTests(unittest.TestCase):
         found = check("```\nx\n```\n2027년 3월 7일(월)")
         self.assertEqual(found[0].line, 4)
 
+    def test_plain_text_does_not_skip_fences(self):
+        self.assertEqual(len(check("~~~~~~~~\n2027년 3월 7일(월)", markdown=False)), 1)
+        self.assertEqual(len(check("```\n2027년 3월 7일(월)\n```", markdown=False)), 1)
+
     def test_inline_code_is_checked(self):
         self.assertEqual(codes(check("`2027년 3월 7일(월)`")), ["weekday-mismatch"])
 
@@ -46,6 +50,18 @@ class SuppressionTests(unittest.TestCase):
     def test_disable_next_line_keeps_own_line(self):
         text = "2027년 3월 7일(월) <!-- yoil-check: disable-next-line -->\n2027년 3월 8일(화)"
         self.assertEqual([f.line for f in check(text)], [1])
+
+    def test_disable_enable_region(self):
+        text = ("2027년 3월 7일(월)\n<!-- yoil-check: disable -->\n| 2027년 3월 8일(화) |\n"
+                "2027년 3월 9일(수)\n<!-- yoil-check: enable -->\n2027년 3월 10일(목)")
+        self.assertEqual([f.line for f in check(text)], [1, 6])
+
+    def test_disable_region_without_enable_runs_to_end(self):
+        self.assertEqual(check("# yoil-check: disable\n2027년 3월 7일(월)\n2027년 3월 8일(화)"), [])
+
+    def test_disable_line_is_not_a_region(self):
+        text = "2027년 3월 7일(월) <!-- yoil-check: disable-line -->\n2027년 3월 8일(화)"
+        self.assertEqual([f.line for f in check(text)], [2])
 
     def test_suppressed_line_still_sets_year(self):
         text = "2027년 계획 <!-- yoil-check: disable-line -->\n3월 7일(일)"

@@ -189,12 +189,64 @@ class InputTests(CliTestCase):
         self.assertEqual(run(path)[0], 0)
         self.assertEqual(run("--include-code", path)[0], 1)
 
+    def test_fences_only_skipped_in_markdown_files(self):
+        self.assertEqual(run(self.write("a.markdown", "~~~\n2027년 3월 7일(월)\n~~~\n"))[0], 0)
+        txt = self.write("notice.txt", "~~~~~~~~~~~~\n2027년 3월 7일(월)\n")
+        self.assertEqual(run(txt)[0], 1)
+        self.assertEqual(run("--markdown", txt)[0], 0)
+
+    def test_stdin_skips_fences_only_with_markdown_flag(self):
+        data = "```\n2027년 3월 7일(월)\n```\n".encode("utf-8")
+        for extra, expected in (([], 1), (["--markdown"], 0)):
+            proc = subprocess.run(
+                [sys.executable, "-m", "yoil_check", *extra, "-"],
+                input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=ROOT,
+            )
+            self.assertEqual(proc.returncode, expected, extra)
+
+    def test_duplicate_paths_are_checked_once(self):
+        path = self.write("docs/bad.md", BAD)
+        code, out, err = run(path, path, os.path.join(self.tmp, "docs"))
+        self.assertEqual(len(out.splitlines()), 2)
+        self.assertIn("파일 1개", err)
+
+    def test_exclude(self):
+        self.write("docs/a.md", "2027년 3월 7일(월)")
+        self.write("docs/examples/b.md", "2027년 3월 7일(월)")
+        self.write("docs/c.txt", "2027년 3월 7일(월)")
+        root = os.path.join(self.tmp, "docs")
+        self.assertEqual(len(run(root)[1].splitlines()), 3)
+        code, out, _ = run("--exclude", "examples", "--exclude", "*.txt", root)
+        self.assertEqual(len(out.splitlines()), 1)
+        self.assertIn("a.md", out)
+
+    def test_broken_pipe_exits_quietly(self):
+        path = self.write("big.txt", "2027년 3월 7일(월)\n" * 20000)
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "yoil_check", path],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=ROOT,
+        )
+        proc.stdout.readline()
+        proc.stdout.close()
+        err = proc.stderr.read().decode("utf-8", "replace")
+        proc.stderr.close()
+        proc.wait()
+        self.assertNotIn("Traceback", err)
+        self.assertNotIn("BrokenPipeError", err)
+
 
 class OptionTests(CliTestCase):
     def test_year_option(self):
-        path = self.write("y.md", "3월 7일(일)")
+        path = self.write("y.md", "3월 8일(월)")
         self.assertEqual(run("--year", "2027", path)[0], 0)
-        self.assertEqual(run("--today", "2026-12-05", path)[0], 1)
+        self.assertEqual(run("--year", "2025", path)[0], 1)
+
+    def test_ambiguous_year_is_a_warning(self):
+        path = self.write("y.md", "1월 4일(월) 시무식")
+        code, out, _ = run("--today", "2026-12-05", path)
+        self.assertEqual(code, 0)
+        self.assertIn("warning: 1월 4일은 2026년이면 일요일, 2027년이면 월요일입니다", out)
+        self.assertEqual(run("--today", "2026-12-05", "--fail-on", "warning", path)[0], 1)
 
     def test_past_option(self):
         path = self.write("p.md", "2026년 3월 7일(토)")
@@ -207,14 +259,16 @@ class OptionTests(CliTestCase):
         path = self.write("h.md", "2027년 5월 3일(월), 2028년 1월 3일(월)")
         code, out, err = run("--holidays", path)
         self.assertIn("warning: 2027년 5월 3일은 공휴일입니다(대체공휴일(노동절))", out)
-        self.assertIn("공휴일 자료가 없는 연도는 공휴일을 검사하지 않았습니다: 2028년", err)
+        self.assertIn("내장 공휴일 자료가 없는 연도: 2028년", err)
+        self.assertIn("공휴일을 검사하지 않았습니다", err)
 
     def test_holiday_file(self):
         hfile = self.write("company.txt", "# 회사 휴일\n2028-01-03 창립기념일\n")
         path = self.write("h.md", "2028년 1월 3일(월)")
         code, out, err = run("--holiday-file", hfile, path)
         self.assertIn("warning: 2028년 1월 3일은 공휴일입니다(창립기념일)", out)
-        self.assertNotIn("자료가 없는 연도", err)
+        self.assertIn("내장 공휴일 자료가 없는 연도: 2028년", err)
+        self.assertIn("--holiday-file의 휴일만", err)
 
     def test_bad_holiday_file(self):
         hfile = self.write("bad.txt", "2028.01.03 창립기념일\n")
@@ -225,6 +279,21 @@ class OptionTests(CliTestCase):
     def test_missing_holiday_file(self):
         code, _, err = run("--holiday-file", os.path.join(self.tmp, "none.txt"), self.write("h.md", "x"))
         self.assertEqual(code, 2)
+
+
+class RepositoryTests(unittest.TestCase):
+    def test_repository_checks_itself_clean(self):
+        code, out, err = run("--today", "2026-12-05", "--exclude", "examples", ROOT)
+        self.assertEqual((code, out), (0, ""), err)
+
+    def test_sample_output_matches_readme(self):
+        code, out, _ = run("--today", "2026-12-05", os.path.join(ROOT, "examples", "sample.md"))
+        self.assertEqual(code, 1)
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
+            readme = handle.read()
+        for line in out.splitlines():
+            rel = line.replace(os.path.join(ROOT, "examples", "sample.md"), "examples/sample.md")
+            self.assertIn(rel, readme)
 
 
 if __name__ == "__main__":

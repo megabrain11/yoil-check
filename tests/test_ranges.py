@@ -36,8 +36,8 @@ class RangeTests(unittest.TestCase):
     def test_cross_month_day_only(self):
         self.assertEqual(check("2027년 3월 30일(화)~2일(금)"), [])
         (found,) = check("2027년 3월 30일(화)~2일(목)")
-        self.assertTrue(found.message.startswith("2027년 4월 2일은 금요일입니다(적힌 요일: 목)"))
-        self.assertIn("[연도 추정: 범위 앞 날짜의 다음 달로 봄]", found.message)
+        self.assertEqual(found.message, "2027년 4월 2일은 금요일입니다(적힌 요일: 목)")
+        self.assertFalse(found.year_inferred)
 
     def test_cross_year_full(self):
         self.assertEqual(check("2027년 12월 30일(목)~1월 2일(일)"), [])
@@ -74,6 +74,19 @@ class RangeTests(unittest.TestCase):
         found = check("2027년 3월 7일(일), 8일(월), 9일(수)")
         self.assertEqual(messages(found), ["2027년 3월 9일은 화요일입니다(적힌 요일: 수)"])
 
+    def test_list_does_not_roll_month(self):
+        self.assertEqual(check("2027년 1월 31일(일), 30일(토)"), [])
+        (found,) = check("2027년 1월 31일(일), 30일(금)")
+        self.assertIn("2027년 1월 30일은 토요일", found.message)
+
+    def test_range_words_followed_by_duration(self):
+        for text in ["2027년 4월 28일(수)부터 5일 동안", "2027년 2월 27일(토)부터 30일 동안 진행",
+                     "2027년 2월 27일(토)부터 30일간", "2027년 2월 27일(토)부터 30일씩",
+                     "2027년 2월 27일(토)부터 30일 만에", "2027년 2월 27일(토)~30일째",
+                     "2027년 2월 27일(토)부터 30일 이내"]:
+            with self.subTest(text=text):
+                self.assertEqual(check(text), [])
+
     def test_list_without_weekday_is_not_a_date(self):
         # "30일 동안" is a duration, not February 30.
         self.assertEqual(check("2027년 2월 27일, 30일 동안 진행"), [])
@@ -86,6 +99,11 @@ class RangeTests(unittest.TestCase):
     def test_duration_suffix_is_not_a_range_end(self):
         self.assertEqual(check("2027년 2월 27일~30일간 진행"), [])
         self.assertEqual(check("2027년 2월 27일~30일차"), [])
+
+    def test_guessed_year_range_crossing_new_year(self):
+        (found,) = check("12월 30일(목)~1월 2일(월)", year=2027)
+        self.assertEqual(found.code, "weekday-mismatch")
+        self.assertIn("[연도 추정: --year 2027, 범위 앞 날짜의 다음 해로 봄]", found.message)
 
     def test_range_inherits_inferred_year(self):
         (found,) = check("3월 7일(일)~11일(금)", year=2027)

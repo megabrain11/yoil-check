@@ -155,6 +155,10 @@ class HolidayWarningTests(unittest.TestCase):
         found = check("2028년 1월 3일(월)", extra_holidays={D(2028, 1, 3): "창립기념일"})
         self.assertEqual(messages(found), ["2028년 1월 3일은 공휴일입니다(창립기념일)"])
 
+    def test_extra_holidays_also_use_bundled_data(self):
+        found = check("2027년 5월 3일(월)", extra_holidays={D(2028, 1, 3): "창립기념일"})
+        self.assertEqual(codes(found), ["holiday"])
+
     def test_unknown_year_gives_no_warning(self):
         self.assertEqual(check("2028년 1월 1일(토)", holidays=True), [])
 

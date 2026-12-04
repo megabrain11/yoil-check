@@ -6,30 +6,50 @@ branding:
   color: blue
 inputs:
   paths:
-    description: 검사할 파일이나 폴더(공백으로 구분). Files or folders to check, separated by spaces.
+    description: >-
+      검사할 파일이나 폴더. 한 줄에 하나씩 적습니다(공백이 든 경로도 됩니다).
+      Files or folders to check, one per line (spaces allowed).
     required: false
     default: "."
   args:
-    description: 추가 옵션, 예 "--holidays --fail-on warning". Extra CLI options.
+    description: 추가 옵션, 예 "--holidays --fail-on warning". Extra CLI options, split on whitespace.
     required: false
     default: ""
   python-version:
-    description: 사용할 Python 버전. Python version to set up.
+    description: yoil-check를 실행할 Python 버전. 작업의 Python 설정은 바꾸지 않습니다. Python version used only by this action.
     required: false
     default: "3.12"
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@v5
+    - id: python
+      uses: actions/setup-python@v6
       with:
         python-version: ${{ inputs.python-version }}
+        update-environment: false
     - name: Install yoil-check
       shell: bash
-      run: python -m pip install --disable-pip-version-check --quiet "$GITHUB_ACTION_PATH"
+      env:
+        YOIL_CHECK_PYTHON: ${{ steps.python.outputs.python-path }}
+      run: |
+        venv="$RUNNER_TEMP/yoil-check-venv"
+        "$YOIL_CHECK_PYTHON" -m venv "$venv"
+        if [ -x "$venv/bin/python" ]; then py="$venv/bin/python"; else py="$venv/Scripts/python.exe"; fi
+        "$py" -m pip install --disable-pip-version-check --quiet "$GITHUB_ACTION_PATH"
+        echo "YOIL_CHECK_VENV_PYTHON=$py" >> "$GITHUB_ENV"
     - name: Run yoil-check
       shell: bash
       env:
         YOIL_CHECK_PATHS: ${{ inputs.paths }}
         YOIL_CHECK_ARGS: ${{ inputs.args }}
-      # Word splitting on the two variables is intended (several paths/options).
-      run: yoil-check $YOIL_CHECK_ARGS $YOIL_CHECK_PATHS
+      run: |
+        paths=()
+        while IFS= read -r line || [ -n "$line" ]; do
+          line="${line%$'\r'}"
+          line="${line#"${line%%[![:space:]]*}"}"
+          line="${line%"${line##*[![:space:]]}"}"
+          if [ -n "$line" ]; then paths+=("$line"); fi
+        done <<< "$YOIL_CHECK_PATHS"
+        if [ "${#paths[@]}" -eq 0 ]; then paths=("."); fi
+        read -r -a args <<< "$YOIL_CHECK_ARGS" || true
+        "$YOIL_CHECK_VENV_PYTHON" -m yoil_check ${args[@]+"${args[@]}"} -- "${paths[@]}"

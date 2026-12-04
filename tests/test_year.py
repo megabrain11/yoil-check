@@ -61,6 +61,30 @@ class YearInferenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check("3월 7일(일)", year=1800)
 
+    def test_next_year_match_is_a_warning(self):
+        (found,) = check("1월 4일(월) 시무식")
+        self.assertEqual((found.code, found.severity), ("ambiguous-year", "warning"))
+        self.assertEqual(
+            found.message,
+            "1월 4일은 2026년이면 일요일, 2027년이면 월요일입니다 — 연도를 적어 주세요"
+            " [연도 추정: 기준일 2026-12-05의 연도]",
+        )
+        self.assertEqual((found.year, found.weekday_written, found.weekday_actual), (2026, "월", "일"))
+
+    def test_previous_year_match_is_a_warning(self):
+        (found,) = check("12월 28일(월) 종무식", today=dt.date(2027, 1, 10))
+        self.assertEqual(found.code, "ambiguous-year")
+        self.assertIn("2027년이면 화요일, 2026년이면 월요일입니다", found.message)
+
+    def test_document_year_can_be_ambiguous_too(self):
+        self.assertEqual(codes(check("# 2026년 12월 일정\n1월 4일(월) 시무식")), ["ambiguous-year"])
+
+    def test_written_year_stays_an_error(self):
+        self.assertEqual(codes(check("2026년 1월 4일(월)")), ["weekday-mismatch"])
+
+    def test_no_adjacent_year_match_stays_an_error(self):
+        self.assertEqual(codes(check("1월 4일(화)")), ["weekday-mismatch"])
+
     def test_each_file_starts_fresh(self):
         check("2025년", path="a.md")
         self.assertEqual(codes(check("3월 7일(일)", year=2027, path="b.md")), [])

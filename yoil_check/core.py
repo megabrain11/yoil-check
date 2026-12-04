@@ -43,6 +43,9 @@ def _date_pattern(guarded: bool) -> str:
             rf"{num_guard}(?P<hy>\d{{4}})-(?P<hm>\d{{1,2}})-(?P<hd>\d{{1,2}})(?!-?\d)",
             # 2027/3/7
             rf"{num_guard}(?P<sy>\d{{4}})/(?P<sm>\d{{1,2}})/(?P<sd>\d{{1,2}})(?!/?\d)",
+            # '25. 3. 7. / ’25.3.7  -- two-digit year after an apostrophe
+            rf"{num_guard}['\u2018\u2019](?P<ay>\d{{2}})\.{_SP}*(?P<am>\d{{1,2}})\.{_SP}*(?P<ad>\d{{1,2}})"
+            rf"(?!\d)(?:{_SP}*\.(?!{_SP}*\d))?",
             # 3/7 , 3.7 , 3. 7.  -- only accepted when a weekday follows
             rf"{num_guard}(?P<mm>\d{{1,2}})(?P<msep>[./]){_SP}*(?P<md>\d{{1,2}})(?!\d)(?:\.(?!\d))?",
         ]
@@ -56,15 +59,32 @@ _WD_RE = re.compile(
     rf"{_SP}*(?:[(（]{_SP}*(?P<p>{_WD})(?:요일)?{_SP}*[)）]|(?P<b>{_WD})요일)"
 )
 # Day-only continuation: "11일" in "3월 7일(일)~11일(목)".
+# Not when the number is a duration or count ("5일 동안", "30일간", "3일째").
 _DAY_ONLY_RE = re.compile(
-    rf"(?P<od>\d{{1,2}}){_SP}*일(?!간|차|째|치|분|이내|정도|가량|여|이상|이하|미만|후|전|뒤|[0-9])"
+    rf"(?P<od>\d{{1,2}}){_SP}*일"
+    rf"(?!간|차|째|치|분|씩|동안|이내|만에|정도|가량|여|이상|이하|미만|후|전|뒤|[0-9])"
+    rf"(?!{_SP}+(?:동안|씩|이내|만에|정도|가량|이상|이하|미만|(?:후|뒤|전)(?![가-힣])))"
 )
 _RANGE_SEP_RE = re.compile(rf"{_SP}*(?:[~～〜\-–—]|부터){_SP}*")
 _LIST_SEP_RE = re.compile(rf"{_SP}*(?:[,，·ㆍ・]|및|와|과){_SP}*")
+# Month/day numbers that are really something else.
+_MD_YEAR_PREFIX_RE = re.compile(rf"(?:\d{{2}}\.|['\u2018\u2019]\d{{2}}\.?){_SP}*$")  # "25. 3. 7."
+_MD_LABEL_RE = re.compile(
+    rf"(?<![가-힣A-Za-z])(?:그림|표|식|절|장|조|항|쪽|평점|점수|평균|점유율|비율|비중|지분율|"
+    rf"성장률|증가율|감소율|배율|버전|Fig(?:ure)?\.?|Table|Tab\.|Eq\.?|Ver\.?){_SP}*$",
+    re.IGNORECASE,
+)
+_MD_PERCENT_RE = re.compile(rf"{_SP}*[%％]")
 _YEAR_TOKEN_RE = re.compile(rf"(?<![0-9])((?:19|20)\d\d){_SP}*년")
 _URL_RE = re.compile(r"(?:[A-Za-z][A-Za-z0-9+.\-]*://|www\.)\S+")
 _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _DISABLE_LINE_RE = re.compile(r"yoil-check:[ \t]*disable-line\b")
+# Region markers must be a whole comment at the end of a line, e.g.
+# "<!-- yoil-check: disable -->" or "# yoil-check: enable", so prose that only
+# mentions them does not switch anything.
+_REGION_RE = re.compile(
+    r"(?:<!--|#|//|/\*|;|%)[ \t]*yoil-check:[ \t]*(?P<what>disable|enable)[ \t]*(?:-->|\*/)?[ \t]*$"
+)
 _DISABLE_NEXT_RE = re.compile(r"yoil-check:[ \t]*disable-next-line\b")
 _LINE_SPLIT_RE = re.compile(r"\r\n|\r|\n")
 
@@ -125,6 +145,16 @@ class _Mention:
     skip: bool = False  # written year outside MIN_YEAR..MAX_YEAR
 
 
+_GUESSED_SOURCES = ("document", "option", "today")
+
+
+def _next_year(start: _Year) -> _Year:
+    """Year of a range end that passes New Year ("12월 30일~1월 2일")."""
+    if start.source in _GUESSED_SOURCES:
+        return _Year(start.value + 1, True, start.source, f"{start.note}, 범위 앞 날짜의 다음 해로 봄")
+    return _Year(start.value + 1, True, "range", "범위 앞 날짜의 다음 해로 봄")
+
+
 def today_kst() -> _dt.date:
     """Today's date in Asia/Seoul (UTC+9, no daylight saving)."""
     return _dt.datetime.now(KST).date()
@@ -148,13 +178,24 @@ def _mention_from_date_match(m: "re.Match[str]", line: str) -> Optional[_Mention
         year, month, day = g["hy"], g["hm"], g["hd"]
     elif g["sm"] is not None:
         year, month, day = g["sy"], g["sm"], g["sd"]
+    elif g["am"] is not None:
+        short = int(g["ay"])  # same pivot as datetime.strptime("%y")
+        year, month, day = str(short + (1900 if short >= 69 else 2000)), g["am"], g["ad"]
     else:
         year, month, day = None, g["mm"], g["md"]
         md_form = True
     wd_match = _WD_RE.match(line, m.end())
     if md_form:
-        # "3.7" or "1/2" alone is a number, not a date.
+        # "3.7" or "1/2" alone is a number, not a date. So are "표 3.8(화)",
+        # "점유율 3.2(수)%" and the "3. 7." of a two-digit-year date "25. 3. 7.".
         if wd_match is None or int(month) == 0 or int(day) == 0:
+            return None
+        before = line[max(0, m.start() - 12) : m.start()]
+        if (
+            _MD_YEAR_PREFIX_RE.search(before)
+            or _MD_LABEL_RE.search(before)
+            or _MD_PERCENT_RE.match(line, wd_match.end())
+        ):
             return None
     end = wd_match.end() if wd_match else m.end()
     mention = _Mention(
@@ -182,8 +223,9 @@ def _match_continuation(line: str, pos: int) -> Optional[Tuple[_Mention, bool]]:
         start = sep.end()
         m = _DATE_AT_RE.match(line, start)
         if m:
-            mention = _mention_from_date_match(m, line)
-            if mention is not None and (is_range or mention.weekday is not None):
+            # Full dates after a list separator are found by the normal scan.
+            mention = _mention_from_date_match(m, line) if is_range else None
+            if mention is not None:
                 return mention, is_range
             continue
         d = _DAY_ONLY_RE.match(line, start)
@@ -225,8 +267,10 @@ class _Scanner:
         holidays: Optional[Mapping[_dt.date, str]],
         past: bool,
         include_code: bool,
+        markdown: bool = True,
     ) -> None:
         self.path = path
+        self.markdown = markdown
         self.option_year = year
         self.today = today
         self.holidays = holidays
@@ -296,7 +340,15 @@ class _Scanner:
         if not report:
             return
         actual = date.weekday()
-        if mention.weekday is not None and mention.weekday != actual:
+        other = self._other_year_match(year, mo, d, mention.weekday) if mention.weekday is not None else None
+        if mention.weekday is not None and mention.weekday != actual and other is not None:
+            self._emit(
+                line_no, line, mention, year, "warning", "ambiguous-year",
+                f"{mo}월 {d}일은 {y}년이면 {WEEKDAY_CHARS[actual]}요일, "
+                f"{other}년이면 {WEEKDAY_CHARS[mention.weekday]}요일입니다 — 연도를 적어 주세요",
+                written=WEEKDAY_CHARS[mention.weekday], actual=WEEKDAY_CHARS[actual],
+            )
+        elif mention.weekday is not None and mention.weekday != actual:
             self._emit(
                 line_no, line, mention, year, "error", "weekday-mismatch",
                 f"{_ymd_text(y, mo, d)}은 {WEEKDAY_CHARS[actual]}요일입니다"
@@ -309,6 +361,19 @@ class _Scanner:
         if self.past and date < self.today:
             self._emit(line_no, line, mention, year, "warning", "past-date",
                        f"{_ymd_text(y, mo, d)}은 기준일({self.today.isoformat()})보다 이전 날짜입니다")
+
+    @staticmethod
+    def _other_year_match(year: _Year, month: int, day: int, weekday: int) -> Optional[int]:
+        """For a guessed year, the next or previous year whose weekday matches."""
+        if year.source not in _GUESSED_SOURCES:
+            return None
+        for other in (year.value + 1, year.value - 1):
+            try:
+                if _dt.date(other, month, day).weekday() == weekday:
+                    return other
+            except ValueError:
+                continue
+        return None
 
     # -- scanning -----------------------------------------------------------
     def scan_line(self, line_no: int, line: str, report: bool) -> None:
@@ -356,25 +421,24 @@ class _Scanner:
             found = _match_continuation(line, end)
             if not found:
                 break
-            mention, _is_range = found
+            mention, is_range = found
             if mention.skip:
                 return mention.end
             if mention.month == -1:  # day-only: inherit month and year
                 mention.month = prev.month
                 y = prev_year.value
-                if mention.day < prev.day:
+                if is_range and mention.day < prev.day:  # "30일~2일": next month
                     mention.month += 1
                     if mention.month == 13:
                         mention.month, y = 1, y + 1
-                if mention.month != prev.month:
-                    year = _Year(y, True, "range", "범위 앞 날짜의 다음 달로 봄"
-                                 if y == prev_year.value else "범위 앞 날짜의 다음 해로 봄")
+                if y != prev_year.value:
+                    year = _next_year(prev_year)
                 else:
                     year = _Year(y, prev_year.inferred, prev_year.source, prev_year.note)
             elif mention.year is not None:
                 year = _Year(mention.year, False, "written", "")
             elif (mention.month, mention.day) < (prev.month, prev.day):
-                year = _Year(prev_year.value + 1, True, "range", "범위 앞 날짜의 다음 해로 봄")
+                year = _next_year(prev_year)
             else:
                 year = _Year(prev_year.value, prev_year.inferred, prev_year.source, prev_year.note)
             if year.value > MAX_YEAR:
@@ -388,10 +452,10 @@ class _Scanner:
     def scan(self, text: str) -> None:
         fence: Optional[Tuple[str, int]] = None
         suppress_next = False
+        disabled = False  # inside "yoil-check: disable" ... "yoil-check: enable"
         for line_no, line in enumerate(_LINE_SPLIT_RE.split(text), start=1):
-            report = not (suppress_next or _DISABLE_LINE_RE.search(line))
-            suppress_next = bool(_DISABLE_NEXT_RE.search(line))
-            if not self.include_code:
+            if self.markdown and not self.include_code:
+                # Code blocks come first: markers shown inside them are examples.
                 fence_match = _FENCE_RE.match(line)
                 if fence is None and fence_match:
                     marker = fence_match.group(1)
@@ -406,6 +470,15 @@ class _Scanner:
                     ):
                         fence = None
                     continue
+            region = _REGION_RE.search(line)
+            if region:
+                disabled = region.group("what") == "disable"
+                suppress_next = False
+                continue
+            if disabled:
+                continue
+            report = not (suppress_next or _DISABLE_LINE_RE.search(line))
+            suppress_next = bool(_DISABLE_NEXT_RE.search(line))
             self.scan_line(line_no, line, report)
 
 
@@ -418,6 +491,7 @@ def scan_text(
     holidays: Optional[Mapping[_dt.date, str]] = None,
     past: bool = False,
     include_code: bool = False,
+    markdown: bool = True,
 ) -> Tuple[List[Finding], Set[int]]:
     """Lower-level scan. ``holidays`` is the table to warn on (None = off).
 
@@ -425,7 +499,7 @@ def scan_text(
     """
     if year is not None and not MIN_YEAR <= year <= MAX_YEAR:
         raise ValueError(f"year must be between {MIN_YEAR} and {MAX_YEAR}")
-    scanner = _Scanner(path, year, today or today_kst(), holidays, past, include_code)
+    scanner = _Scanner(path, year, today or today_kst(), holidays, past, include_code, markdown)
     scanner.scan(text[1:] if text.startswith("﻿") else text)
     return scanner.findings, scanner.years_seen
 
@@ -440,6 +514,7 @@ def check_text(
     extra_holidays: Optional[Mapping[_dt.date, str]] = None,
     past: bool = False,
     include_code: bool = False,
+    markdown: bool = True,
 ) -> List[Finding]:
     """Check Korean text and return a list of :class:`Finding`.
 
@@ -447,17 +522,18 @@ def check_text(
       no earlier explicit year.
     - ``today``: reference date (default: today in Asia/Seoul).
     - ``holidays``: warn on bundled Korean public holidays.
-    - ``extra_holidays``: more holiday dates ``{date: name}``; turns holiday
-      warnings on as well.
+    - ``extra_holidays``: more holiday dates ``{date: name}``. Like the CLI's
+      ``--holiday-file``, this also turns on the bundled holidays.
     - ``past``: warn on dates before ``today``.
-    - ``include_code``: also check inside fenced code blocks.
+    - ``markdown``: treat the text as Markdown, i.e. skip fenced code blocks
+      (default True; the CLI uses it only for .md/.markdown files).
+    - ``include_code``: check fenced code blocks even in Markdown.
     """
     table: Optional[Dict[_dt.date, str]] = None
     if holidays or extra_holidays:
-        table = _holidays.merge_holidays(
-            _holidays.bundled_holidays() if holidays else {}, extra_holidays or {}
-        )
+        table = _holidays.merge_holidays(_holidays.bundled_holidays(), extra_holidays or {})
     findings, _ = scan_text(
-        text, path=path, year=year, today=today, holidays=table, past=past, include_code=include_code
+        text, path=path, year=year, today=today, holidays=table, past=past,
+        include_code=include_code, markdown=markdown,
     )
     return findings

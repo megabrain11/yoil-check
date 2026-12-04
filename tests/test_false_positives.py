@@ -50,6 +50,15 @@ class FalsePositiveTests(unittest.TestCase):
     def test_longer_numbers(self):
         self.assertEqual(check("주문번호 12027.3.7(월), 20271-03-07(월)"), [])
 
+    def test_labels_and_percent_after_month_day(self):
+        for text in ["평점 4.5(토)", "점유율 3.2(수)%", "그림 2.3(월)", "표 3.8(화)", "식 1.2(월)",
+                     "비율 3.2(수)", "Fig. 2.3(월)", "Table 3.8(화)", "제3장 2.3(월)", "3.2(수)％"]:
+            with self.subTest(text=text):
+                self.assertEqual(check(text, year=2027), [])
+
+    def test_month_day_still_checked_without_label(self):
+        self.assertEqual(len(check("회의 3.7(월)", year=2027)), 1)
+
     def test_month_day_without_weekday_is_ignored(self):
         self.assertEqual(check("3/40 페이지, 13/7 비율, 2.30 버전"), [])
 

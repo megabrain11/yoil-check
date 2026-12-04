@@ -9,7 +9,11 @@
 ```sh
 python3 -m unittest discover -s tests -t .      # 전체 테스트
 python3 -m yoil_check examples/sample.md         # 설치 없이 실행
+python3 -m yoil_check --exclude examples .       # 저장소 자기 검사(문제 없음이어야 함)
 ```
+
+일부러 틀린 날짜 예시를 문서에 쓸 때는 줄 끝 주석 `<!-- yoil-check: disable -->`과
+`<!-- yoil-check: enable -->` 사이에 두세요. 버그를 고칠 때는 실패하는 테스트를 먼저 더해 주세요.
 
 ## 원칙
 

@@ -37,7 +37,7 @@ class KoreanFormTests(unittest.TestCase):
 
     def test_month_day_bare_long(self):
         self.assertEqual(check("12월 7일 월요일", year=2026), [])
-        self.assertEqual(codes(check("12월 7일 화요일", year=2026)), ["weekday-mismatch"])
+        self.assertEqual(codes(check("12월 7일 수요일", year=2026)), ["weekday-mismatch"])
 
     def test_fullwidth_parens(self):
         self.assertEqual(check("2027년 3월 7일（일）"), [])
@@ -84,6 +84,29 @@ class NumericFormTests(unittest.TestCase):
         self.assertEqual(check("3.7(일)", year=2027), [])
         self.assertEqual(codes(check("3.7.(월)", year=2027)), ["weekday-mismatch"])
         self.assertEqual(codes(check("3. 7.(월)", year=2027)), ["weekday-mismatch"])
+
+
+class TwoDigitYearTests(unittest.TestCase):
+    def test_apostrophe_year_correct(self):
+        self.assertEqual(check("'25. 3. 7.(금) 시행"), [])
+        self.assertEqual(check("’25.3.7(금)"), [])
+
+    def test_apostrophe_year_wrong(self):
+        (found,) = check("'25. 3. 7.(목) 시행")
+        self.assertEqual(found.message, "2025년 3월 7일은 금요일입니다(적힌 요일: 목)")
+        self.assertEqual((found.year_source, found.column, found.text), ("written", 1, "'25. 3. 7.(목)"))
+
+    def test_apostrophe_year_without_weekday(self):
+        self.assertEqual(codes(check("'25.2.29 까지")), ["invalid-date"])
+
+    def test_apostrophe_year_sets_context(self):
+        self.assertEqual(check("'25. 3. 7.(금) 시행\n3월 10일(월) 보고"), [])
+
+    def test_bare_two_digit_year_is_skipped(self):
+        # Not read as month/day "3. 7." with an inferred year.
+        self.assertEqual(check("25. 3. 7.(금) 시행"), [])
+        self.assertEqual(check("25. 3. 7.(목) 시행"), [])
+        self.assertEqual(check("시행일 25.3.7(목)"), [])
 
 
 class FindingFieldTests(unittest.TestCase):
