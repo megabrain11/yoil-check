@@ -1,0 +1,35 @@
+name: yoil-check
+description: 한국어 문서에서 틀린 요일과 없는 날짜를 찾습니다 (Catch wrong weekdays and impossible dates in Korean text).
+author: The yoil-check authors
+branding:
+  icon: calendar
+  color: blue
+inputs:
+  paths:
+    description: 검사할 파일이나 폴더(공백으로 구분). Files or folders to check, separated by spaces.
+    required: false
+    default: "."
+  args:
+    description: 추가 옵션, 예 "--holidays --fail-on warning". Extra CLI options.
+    required: false
+    default: ""
+  python-version:
+    description: 사용할 Python 버전. Python version to set up.
+    required: false
+    default: "3.12"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Install yoil-check
+      shell: bash
+      run: python -m pip install --disable-pip-version-check --quiet "$GITHUB_ACTION_PATH"
+    - name: Run yoil-check
+      shell: bash
+      env:
+        YOIL_CHECK_PATHS: ${{ inputs.paths }}
+        YOIL_CHECK_ARGS: ${{ inputs.args }}
+      # Word splitting on the two variables is intended (several paths/options).
+      run: yoil-check $YOIL_CHECK_ARGS $YOIL_CHECK_PATHS

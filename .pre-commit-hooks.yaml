@@ -1,0 +1,7 @@
+- id: yoil-check
+  name: yoil-check (날짜·요일 검사)
+  description: 한국어 문서에서 틀린 요일과 없는 날짜를 찾습니다.
+  entry: yoil-check
+  language: python
+  types: [text]
+  files: \.(md|markdown|txt)$

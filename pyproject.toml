@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "yoil-check"
+dynamic = ["version"]
+description = "Catch wrong weekdays and impossible dates in Korean text (한국어 문서의 날짜·요일 검사기)"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "The yoil-check authors" }]
+keywords = ["korean", "date", "weekday", "lint", "linter", "markdown", "요일", "날짜"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: End Users/Desktop",
+    "Natural Language :: Korean",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Text Processing :: Linguistic",
+    "Topic :: Software Development :: Quality Assurance",
+]
+
+[project.scripts]
+yoil-check = "yoil_check.cli:main"
+
+[tool.setuptools]
+packages = ["yoil_check"]
+
+[tool.setuptools.dynamic]
+version = { attr = "yoil_check.__version__" }
+
+[tool.setuptools.package-data]
+yoil_check = ["data/holidays_kr.tsv", "data/README"]
