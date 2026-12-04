@@ -76,6 +76,8 @@ def collect_inputs(
     for path in paths:
         if path == "-":
             found.append(path)
+        elif os.path.exists(path) and _is_excluded(path, excludes):
+            continue
         elif os.path.isdir(path):
             for root, dirs, files in os.walk(path):
                 dirs[:] = sorted(
@@ -90,8 +92,7 @@ def collect_inputs(
                     ):
                         found.append(full)
         elif os.path.isfile(path):
-            if not _is_excluded(path, excludes):
-                found.append(path)
+            found.append(path)
         else:
             errors.append(f"{path}: 파일이나 폴더가 없습니다")
     inputs: List[str] = []
@@ -161,7 +162,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--ext", default=DEFAULT_EXTS,
                         help=f"폴더에서 찾을 확장자, 쉼표로 구분(기본 {DEFAULT_EXTS})")
     parser.add_argument("--exclude", action="append", default=[], metavar="GLOB",
-                        help="건너뛸 파일·폴더 패턴(예: examples, '*.txt', 'docs/old/*'). 여러 번 쓸 수 있습니다")
+                        help="건너뛸 파일·폴더 패턴(예: examples, '*.txt', 'docs/old/*'). 직접 준 경로에도 "
+                             "적용됩니다. 여러 번 쓸 수 있습니다")
     parser.add_argument("--markdown", action="store_true",
                         help="모든 입력(표준 입력 포함)을 마크다운으로 보고 코드 블록을 건너뜁니다. "
                              ".md·.markdown 파일은 이 옵션 없이도 마크다운으로 봅니다")

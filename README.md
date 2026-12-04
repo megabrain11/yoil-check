@@ -52,12 +52,11 @@ $ yoil-check --today 2026-12-05 examples/sample.md
 examples/sample.md:7:12: error: 2027년 3월 7일은 일요일입니다(적힌 요일: 월)
 examples/sample.md:8:10: error: 2027년 2월 29일은 없는 날짜입니다(2027년 2월은 28일까지)
 examples/sample.md:9:18: error: 2027년 4월 16일은 금요일입니다(적힌 요일: 수) [연도 추정: 8행의 2027년]
-examples/sample.md:10:23: warning: 5월 1일은 2027년이면 토요일, 2026년이면 금요일입니다 — 연도를 적어 주세요 [연도 추정: 8행의 2027년]
-yoil-check: 파일 1개 검사, 오류 3건, 경고 1건
+examples/sample.md:10:23: error: 2027년 5월 1일은 토요일입니다(적힌 요일: 금) [연도 추정: 8행의 2027년]
+yoil-check: 파일 1개 검사, 오류 4건, 경고 0건
 ```
 
-10행은 작년 문서에서 복사해 요일이 2026년 것으로 남은 경우입니다. 연도가 적혀 있지 않아
-어느 해인지 확신할 수 없으므로 오류 대신 경고로 알려 줍니다([연도를 정하는 규칙](#연도를-정하는-규칙) 참고).
+10행은 작년 문서에서 복사해 요일이 2026년 것으로 남은 경우입니다. 연도는 문서 앞쪽(8행)의 2027년으로 정했습니다.
 
 공휴일 경고도 켜면 이렇게 나옵니다.
 
@@ -68,10 +67,10 @@ examples/sample.md:6:21: warning: 2027년 2월 9일은 공휴일입니다(대체
 examples/sample.md:7:12: error: 2027년 3월 7일은 일요일입니다(적힌 요일: 월)
 examples/sample.md:8:10: error: 2027년 2월 29일은 없는 날짜입니다(2027년 2월은 28일까지)
 examples/sample.md:9:18: error: 2027년 4월 16일은 금요일입니다(적힌 요일: 수) [연도 추정: 8행의 2027년]
-examples/sample.md:10:23: warning: 5월 1일은 2027년이면 토요일, 2026년이면 금요일입니다 — 연도를 적어 주세요 [연도 추정: 8행의 2027년]
+examples/sample.md:10:23: error: 2027년 5월 1일은 토요일입니다(적힌 요일: 금) [연도 추정: 8행의 2027년]
 examples/sample.md:10:23: warning: 2027년 5월 1일은 공휴일입니다(노동절) [연도 추정: 8행의 2027년]
 yoil-check: 참고: 내장 공휴일 자료가 없는 연도: 2028년 — 이 연도는 공휴일을 검사하지 않았습니다 (내장 자료: 2026, 2027년)
-yoil-check: 파일 1개 검사, 오류 3건, 경고 4건
+yoil-check: 파일 1개 검사, 오류 4건, 경고 3건
 ```
 
 <!-- yoil-check: disable -->
@@ -115,7 +114,8 @@ yoil-check: 파일 1개 검사, 오류 0건, 경고 1건
 - 요일 뒤에 다른 말이 이어지는 괄호: `7일(일요일 제외)`, `3.7(일부)`
 - 이름표가 앞에 붙거나 `%`가 뒤에 붙은 월/일 숫자: `그림 2.3(월)`, `표 3.8(화)`, `평점 4.5(토)`, `점유율 3.2(수)%`
   (그림·표·식·절·장·조·항·쪽·평점·점수·평균·점유율·비율·비중·지분율·성장률·증가율·감소율·배율·버전·Fig.·Table·Eq.·Ver.)
-- 앞에 `'`가 없는 두 자리 연도: `25. 3. 7.(금)` (번호 목록 `10. 3. 7.`과 구별할 수 없어 건너뜁니다)
+- 앞에 `'`가 없는 두 자리 연도: `25. 3. 7.(금)`, `25.3.7(금)` (점과 띄어쓰기가 같은 모양일 때만 두 자리 연도로 보고 건너뜁니다.
+  `10. 3/8(화)`, `12. 3.8(화)`처럼 번호 목록 뒤의 날짜는 검사합니다)
 - 기간 뒤의 기간·횟수: `4월 28일(수)부터 5일 동안`, `30일간`, `3일째`, `5일씩`, `10일 이내`, `5일 만에`
 - 링크 주소 안: `https://example.com/2027-03-07(월)`
 - 마크다운 파일(`.md`, `.markdown`)의 코드 블록(```` ``` ````, `~~~`) 안 — `--include-code`로 검사할 수 있습니다
@@ -128,7 +128,7 @@ yoil-check: 파일 1개 검사, 오류 0건, 경고 1건
 |---|---|---|---|
 | `weekday-mismatch` | 오류 | 적힌 요일이 실제 요일과 다릅니다 | 항상 |
 | `invalid-date` | 오류 | 없는 날짜입니다(`2월 30일`, `13월 5일`, `2027-02-29`) | 항상 |
-| `ambiguous-year` | 경고 | 연도를 추정한 날짜의 요일이 추정한 해와는 다르지만 바로 앞이나 뒤 해와는 맞습니다 | 항상 |
+| `ambiguous-year` | 경고 | 기준일의 연도로 정한 날짜의 요일이 그 해와는 다르지만 바로 앞이나 뒤 해와는 맞습니다 | 항상 |
 | `holiday` | 경고 | 공휴일입니다 | `--holidays` 또는 `--holiday-file` |
 | `past-date` | 경고 | 기준일보다 이전 날짜입니다 | `--past` |
 
@@ -151,8 +151,9 @@ yoil-check: 파일 1개 검사, 오류 0건, 경고 1건
 기간의 끝 날짜가 다음 해로 넘어가면 `범위 앞 날짜의 다음 해로 봄`도 함께 표시합니다.
 날짜 뒤에 나오는 연도는 쓰지 않습니다. 파일마다 따로 계산합니다.
 
-2~4번으로 정한 연도에서 요일이 틀렸는데 바로 다음 해나 앞 해로 보면 요일이 맞을 때는,
-연말·연초 문서처럼 해가 바뀌는 경우일 수 있으므로 오류 대신 `ambiguous-year` **경고**를 냅니다.
+**4번(기준일)**으로 정한 연도에서 요일이 틀렸는데 바로 다음 해나 앞 해로 보면 요일이 맞을 때는,
+연말·연초에 쓰는 문서처럼 해가 바뀌는 경우일 수 있으므로 오류 대신 `ambiguous-year` **경고**를 냅니다.
+문서에 적힌 연도(2번)나 `--year`(3번)로 정한 연도는 믿고, 요일이 틀리면 그대로 오류입니다.
 예를 들어 기준일이 2026-12-05일 때 `1월 4일(월) 시무식`은
 `1월 4일은 2026년이면 일요일, 2027년이면 월요일입니다 — 연도를 적어 주세요`라고 알려 줍니다.
 날짜에 연도를 적으면 이 경고는 사라집니다. `--fail-on warning`을 쓰면 이 경고에서도 종료 코드 1이 납니다.
@@ -176,7 +177,7 @@ yoil-check [옵션] 경로...
 | `-q`, `--quiet` | 아무것도 출력하지 않고 종료 코드로만 알립니다(파일 오류는 표시) |
 | `--fail-on error\|warning\|never` | 종료 코드 1을 낼 기준. 기본 `error` |
 | `--ext .md,.txt` | 폴더 안에서 찾을 확장자(쉼표로 구분). 기본 `.md,.txt` |
-| `--exclude 패턴` | 건너뛸 파일·폴더. 폴더 기준 상대 경로나 이름에 맞춰 봅니다(예: `examples`, `'*.txt'`, `'docs/old/*'`). 여러 번 쓸 수 있습니다 |
+| `--exclude 패턴` | 건너뛸 파일·폴더. 폴더 기준 상대 경로나 이름에 맞춰 봅니다(예: `examples`, `'*.txt'`, `'docs/old/*'`). 직접 준 경로에도 적용됩니다(준 경로 그대로나 마지막 이름). 여러 번 쓸 수 있습니다 |
 | `--markdown` | 모든 입력(표준 입력 포함)을 마크다운으로 보고 코드 블록을 건너뜁니다 |
 | `--include-code` | 마크다운 코드 블록 안도 검사합니다 |
 | `--version` | 버전을 보여 줍니다 |
@@ -372,7 +373,7 @@ for f in findings:
 <!-- yoil-check: disable -->
 - 연도 없는 날짜의 연도는 짐작입니다. `2025년 대비 20% 증가` 같은 문장의 연도도 "앞에 적힌 연도"로 씁니다.
   결과의 `[연도 추정: ...]`을 확인하세요. 필요하면 날짜에 연도를 쓰거나 `--year`를 주세요.
-- 짐작한 연도에서 요일이 틀려도 앞뒤 해와 맞으면 경고(`ambiguous-year`)만 냅니다. 이때 진짜 실수도 경고로만 보일 수 있습니다.
+- 기준일 연도로 짐작한 날짜는 요일이 틀려도 앞뒤 해와 맞으면 경고(`ambiguous-year`)만 냅니다. 이때 진짜 실수도 경고로만 보일 수 있습니다.
 - `3.7(일)` 같은 월/일 숫자는 이름표나 `%`가 없으면 날짜로 봅니다. 그래서 `소요 3.5(일)`처럼 "3.5일"을 뜻하는 소수는
   3월 5일로 읽습니다. 이름표 목록에 없는 말(`점수표 3.2(수)` 등)도 마찬가지입니다. 이런 줄은 검사 제외 주석을 다세요.
 - `'`가 없는 두 자리 연도(`25. 3. 7.(금)`)는 검사하지 않습니다. 한자 요일(`(月)`), 영어 요일(`Mon`), 음력 날짜도 읽지 않습니다.
@@ -415,11 +416,13 @@ examples/sample.md:8:10: error: 2027년 2월 29일은 없는 날짜입니다(202
 `3월 7일(일)~11일(목)` and `3/7(일)~3/11(목)` (also across month/year ends), and lists such as `3월 7일(일), 8일(월)`
 (lists never roll over to the next month). Half- and full-width parentheses, short (`월`) or long (`월요일`) weekdays.
 Ignored: plain decimals, `(일)` not attached to a date, `7일(일요일 제외)`, month/day numbers after a label
-(`그림 2.3(월)`, `표 3.8(화)`, `평점 4.5(토)`, `Fig.`, `Table`) or before `%`, bare two-digit years (`25. 3. 7.`),
+(`그림 2.3(월)`, `표 3.8(화)`, `평점 4.5(토)`, `Fig.`, `Table`) or before `%`, bare two-digit years with matching dots
+and spacing (`25. 3. 7.`, `25.3.7`; dates after list numbers such as `10. 3/8(화)` are still checked),
 durations after a range word (`부터 5일 동안`), URLs, and fenced code blocks in Markdown files.
 
-**Checks**: `weekday-mismatch` (error), `invalid-date` (error), `ambiguous-year` (warning: the year was guessed and the
-weekday fits the next or previous year instead, e.g. `1월 4일(월)` in December 2026), `holiday` (warning,
+**Checks**: `weekday-mismatch` (error), `invalid-date` (error), `ambiguous-year` (warning: the year came only from the
+reference date and the weekday fits the next or previous year instead, e.g. `1월 4일(월)` checked in December 2026;
+years from the document or `--year` stay errors), `holiday` (warning,
 `--holidays` / `--holiday-file`), `past-date` (warning, `--past`).
 
 **Year inference** for dates without a year: the year written on the date > the nearest preceding explicit year in the
@@ -428,7 +431,8 @@ same document > `--year` > the year of `--today` (default: today in Asia/Seoul).
 
 **Options**: `--year`, `--today`, `--holidays`, `--holiday-file FILE` (one `YYYY-MM-DD [name]` per line; also turns on
 the bundled holidays), `--past`, `--format text|json`, `-q/--quiet` (no output, exit code only),
-`--fail-on error|warning|never`, `--ext .md,.txt` (for directories), `--exclude GLOB`, `--markdown` (treat every input,
+`--fail-on error|warning|never`, `--ext .md,.txt` (for directories), `--exclude GLOB` (also applies to paths given
+directly), `--markdown` (treat every input,
 including stdin, as Markdown), `--include-code`, `--version`. Paths may be files, directories or `-` (stdin); duplicates
 are checked once. Fenced code blocks are skipped only in `.md`/`.markdown` files (or with `--markdown`).
 Exit codes: 0 clean, 1 findings at or above `--fail-on`, 2 usage or I/O error.

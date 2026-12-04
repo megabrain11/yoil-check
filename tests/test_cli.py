@@ -220,6 +220,14 @@ class InputTests(CliTestCase):
         self.assertEqual(len(out.splitlines()), 1)
         self.assertIn("a.md", out)
 
+    def test_exclude_applies_to_explicit_paths(self):
+        examples = os.path.dirname(self.write("examples/a.md", "2027년 3월 7일(월)"))
+        code, out, err = run("--exclude", "examples", examples)
+        self.assertEqual((code, out), (0, ""))
+        self.assertIn("파일 0개", err)
+        bad = self.write("notes/b.txt", "2027년 3월 7일(월)")
+        self.assertEqual(run("--exclude", "*.txt", bad)[1], "")
+
     def test_broken_pipe_exits_quietly(self):
         path = self.write("big.txt", "2027년 3월 7일(월)\n" * 20000)
         proc = subprocess.Popen(

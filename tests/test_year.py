@@ -76,8 +76,13 @@ class YearInferenceTests(unittest.TestCase):
         self.assertEqual(found.code, "ambiguous-year")
         self.assertIn("2027년이면 화요일, 2026년이면 월요일입니다", found.message)
 
-    def test_document_year_can_be_ambiguous_too(self):
-        self.assertEqual(codes(check("# 2026년 12월 일정\n1월 4일(월) 시무식")), ["ambiguous-year"])
+    def test_document_year_stays_an_error(self):
+        self.assertEqual(codes(check("# 2026년 12월 일정\n1월 4일(월) 시무식")), ["weekday-mismatch"])
+        text = "# 2027년 상반기\n- 박람회: 4/14(수)~4/16(목)"
+        self.assertEqual(codes(check(text)), ["weekday-mismatch"])
+
+    def test_option_year_stays_an_error(self):
+        self.assertEqual(codes(check("3월 8일(월)~12일(목)", year=2027)), ["weekday-mismatch"])
 
     def test_written_year_stays_an_error(self):
         self.assertEqual(codes(check("2026년 1월 4일(월)")), ["weekday-mismatch"])

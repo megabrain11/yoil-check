@@ -47,7 +47,8 @@ def _date_pattern(guarded: bool) -> str:
             rf"{num_guard}['\u2018\u2019](?P<ay>\d{{2}})\.{_SP}*(?P<am>\d{{1,2}})\.{_SP}*(?P<ad>\d{{1,2}})"
             rf"(?!\d)(?:{_SP}*\.(?!{_SP}*\d))?",
             # 3/7 , 3.7 , 3. 7.  -- only accepted when a weekday follows
-            rf"{num_guard}(?P<mm>\d{{1,2}})(?P<msep>[./]){_SP}*(?P<md>\d{{1,2}})(?!\d)(?:\.(?!\d))?",
+            rf"{num_guard}(?P<mm>\d{{1,2}})(?P<msep>[./])(?P<msp>{_SP}*)(?P<md>\d{{1,2}})(?!\d)"
+            rf"(?P<mdot>\.(?!\d))?",
         ]
     )
 
@@ -68,7 +69,8 @@ _DAY_ONLY_RE = re.compile(
 _RANGE_SEP_RE = re.compile(rf"{_SP}*(?:[~～〜\-–—]|부터){_SP}*")
 _LIST_SEP_RE = re.compile(rf"{_SP}*(?:[,，·ㆍ・]|및|와|과){_SP}*")
 # Month/day numbers that are really something else.
-_MD_YEAR_PREFIX_RE = re.compile(rf"(?:\d{{2}}\.|['\u2018\u2019]\d{{2}}\.?){_SP}*$")  # "25. 3. 7."
+_MD_APOSTROPHE_YEAR_RE = re.compile(rf"['\u2018\u2019]\d{{2}}\.?{_SP}*$")  # "'25. " before "3. 7."
+_MD_LIST_OR_YEAR_RE = re.compile(rf"(?<![0-9])\d{{2}}\.(?P<sp>{_SP}*)$")  # "25. " or list item "10. "
 _MD_LABEL_RE = re.compile(
     rf"(?<![가-힣A-Za-z])(?:그림|표|식|절|장|조|항|쪽|평점|점수|평균|점유율|비율|비중|지분율|"
     rf"성장률|증가율|감소율|배율|버전|Fig(?:ure)?\.?|Table|Tab\.|Eq\.?|Ver\.?){_SP}*$",
@@ -145,12 +147,15 @@ class _Mention:
     skip: bool = False  # written year outside MIN_YEAR..MAX_YEAR
 
 
-_GUESSED_SOURCES = ("document", "option", "today")
+# Years taken only from the reference date: a weekday that fits the next or
+# previous year is then an ambiguous-year warning. Years from the document or
+# --year are trusted, so a wrong weekday stays an error.
+_GUESSED_SOURCES = ("today",)
 
 
 def _next_year(start: _Year) -> _Year:
     """Year of a range end that passes New Year ("12월 30일~1월 2일")."""
-    if start.source in _GUESSED_SOURCES:
+    if start.source in ("document", "option", "today"):
         return _Year(start.value + 1, True, start.source, f"{start.note}, 범위 앞 날짜의 다음 해로 봄")
     return _Year(start.value + 1, True, "range", "범위 앞 날짜의 다음 해로 봄")
 
@@ -192,7 +197,7 @@ def _mention_from_date_match(m: "re.Match[str]", line: str) -> Optional[_Mention
             return None
         before = line[max(0, m.start() - 12) : m.start()]
         if (
-            _MD_YEAR_PREFIX_RE.search(before)
+            _two_digit_year_before(m, before)
             or _MD_LABEL_RE.search(before)
             or _MD_PERCENT_RE.match(line, wd_match.end())
         ):
@@ -209,6 +214,23 @@ def _mention_from_date_match(m: "re.Match[str]", line: str) -> Optional[_Mention
     if mention.year is not None and not MIN_YEAR <= mention.year <= MAX_YEAR:
         mention.skip = True
     return mention
+
+
+def _two_digit_year_before(m: "re.Match[str]", before: str) -> bool:
+    """Is this month/day really the "3. 7." of a two-digit-year date?
+
+    True after an apostrophe ("'25. 3. 7.") or for "25. 3. 7." / "25.3.7" where
+    the dots and spacing match. A list number ("10. 3/8", "12. 3.8") is not a year.
+    """
+    if _MD_APOSTROPHE_YEAR_RE.search(before):
+        return True
+    prefix = _MD_LIST_OR_YEAR_RE.search(before)
+    if not prefix or m.group("msep") != ".":
+        return False
+    spacing = prefix.group("sp")
+    if spacing != m.group("msp"):
+        return False
+    return spacing == "" or m.group("mdot") is not None
 
 
 def _match_continuation(line: str, pos: int) -> Optional[Tuple[_Mention, bool]]:

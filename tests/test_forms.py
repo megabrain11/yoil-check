@@ -102,6 +102,11 @@ class TwoDigitYearTests(unittest.TestCase):
     def test_apostrophe_year_sets_context(self):
         self.assertEqual(check("'25. 3. 7.(금) 시행\n3월 10일(월) 보고"), [])
 
+    def test_list_numbers_are_not_two_digit_years(self):
+        for text in ["10. 3/8(화) 워크숍", "12. 3.8(화)", "1. 3/8(화)", "10. 3. 8(화)", "99. 3/8(화)"]:
+            with self.subTest(text=text):
+                self.assertEqual(codes(check(text, year=2027)), ["weekday-mismatch"])
+
     def test_bare_two_digit_year_is_skipped(self):
         # Not read as month/day "3. 7." with an inferred year.
         self.assertEqual(check("25. 3. 7.(금) 시행"), [])
