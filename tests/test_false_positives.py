@@ -39,7 +39,7 @@ class FalsePositiveTests(unittest.TestCase):
         self.assertEqual(check("v1.2(일) 버전, build-2027.3.7(월)"), [])
 
     def test_ip_address_and_phone(self):
-        self.assertEqual(check("192.168.0.1 / 010-1234-5678 / 02-123-4567"), [])
+        self.assertEqual(check("192.168.0.1 / 010-0000-0000 / 02-000-0000"), [])
 
     def test_time_is_not_a_date(self):
         self.assertEqual(check("14:30(월) 시작"), [])
